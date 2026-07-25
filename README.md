@@ -82,7 +82,7 @@ triggers the victory screen).
 ## Controls
 - `A` / `D` or arrows — move
 - `SPACE` / `W` — jump (double jump + wall jump supported)
-- `SHIFT` — dash
+- `M` — dash
 - `J` — melee attack (uses equipped weapon)
 - `K` — cast spell (uses equipped spell, costs mana)
 - `E` — interact (talk to NPC / open a shop when standing in its zone)
