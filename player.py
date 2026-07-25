@@ -124,7 +124,7 @@ class Player:
             self.dash_timer = DASH_DURATION
             self.dash_cooldown_timer = DASH_COOLDOWN
             self.dash_dir = 1 if self.facing_right else -1
-            self.vel.y = 0  # cancel vertical velocity during dash
+            self.vel.y = 0
 
     def try_attack(self):
         if self.attack_cooldown <= 0 and self.state != PlayerState.DEAD:

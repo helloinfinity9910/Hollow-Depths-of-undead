@@ -4,11 +4,23 @@ Base Enemy class + several subclasses, each overriding `ai_update` to
 give a distinct behavior. New enemy types should subclass Enemy and
 only implement ai_update() (and optionally attack logic) — physics,
 health, hit-flash, and death are handled once in the base class.
+
+Movement itself is composed rather than reimplemented per class — see
+systems/movement.py. An enemy holds one or more MovementBehavior
+objects and calls their update() to set its own vel.x/vel.y, rather
+than hardcoding "walk back and forth" or "move toward the player" logic
+directly. This is what lets Brute reuse the same ChaseMovement shape at
+two different speeds (walk vs. charge) instead of writing it twice, and
+lets Hunter swap between patrolling, chasing, and searching without
+needing a different class for each.
 """
 
 import math
 import pygame
 from constants import RED, WHITE, ORANGE, PURPLE, DARK_RED, CYAN, BOSS_COLOR
+from movement import (
+    PatrolMovement, StationaryMovement, HoverMovement, ChaseMovement, SeekMovement
+)
 
 
 class Enemy:
@@ -106,15 +118,10 @@ class Crawler(Enemy):
     def __init__(self, x, y, patrol_range=100):
         super().__init__(x, y, w=30, h=24, health=2, color=RED, contact_damage=1)
         self.start_x = x
-        self.patrol_range = patrol_range
-        self.speed = 2
-        self.dir = 1
+        self.movement = PatrolMovement(speed=2, patrol_range=patrol_range)
 
     def ai_update(self, platforms, player):
-        self.vel.x = self.speed * self.dir
-        if self.rect.x > self.start_x + self.patrol_range or self.rect.x < self.start_x - self.patrol_range:
-            self.dir *= -1
-        self.facing_right = self.dir > 0
+        self.movement.update(self, platforms, player)
 
 
 class Flyer(Enemy):
@@ -124,7 +131,7 @@ class Flyer(Enemy):
     def __init__(self, x, y):
         super().__init__(x, y, w=26, h=26, health=2, color=PURPLE, contact_damage=1)
         self.origin_y = y
-        self.t = 0
+        self.hover = HoverMovement(amplitude=1.5, speed=0.05)
         self.diving = False
         self.dive_speed = 6
 
@@ -133,7 +140,6 @@ class Flyer(Enemy):
         self.rect.y += int(self.vel.y)
 
     def ai_update(self, platforms, player):
-        self.t += 0.05
         dist_x = player.rect.centerx - self.rect.centerx
         dist_y = player.rect.centery - self.rect.centery
         distance = math.hypot(dist_x, dist_y)
@@ -148,8 +154,7 @@ class Flyer(Enemy):
             if distance < 20:
                 self.diving = False
         else:
-            self.vel.x = 0
-            self.vel.y = math.sin(self.t) * 1.5
+            self.hover.update(self, platforms, player)
         self.facing_right = dist_x > 0
 
 
@@ -159,12 +164,13 @@ class Shooter(Enemy):
 
     def __init__(self, x, y):
         super().__init__(x, y, w=28, h=32, health=3, color=ORANGE, contact_damage=1)
+        self.movement = StationaryMovement()
         self.cooldown = 0
         self.fire_rate = 90
         self.pending_projectile = None  # game loop reads & clears this each frame
 
     def ai_update(self, platforms, player):
-        self.vel.x = 0
+        self.movement.update(self, platforms, player)
         self.facing_right = player.rect.centerx > self.rect.centerx
 
         if self.cooldown > 0:
@@ -199,8 +205,8 @@ class Brute(Enemy):
     def __init__(self, x, y):
         super().__init__(x, y, w=42, h=44, health=8, color=DARK_RED, contact_damage=2)
         self.charging = False
-        self.charge_speed = 6
-        self.walk_speed = 1
+        self.walk = ChaseMovement(speed=1)
+        self.charge = ChaseMovement(speed=6)
 
     def ai_update(self, platforms, player):
         dist_x = player.rect.centerx - self.rect.centerx
@@ -211,35 +217,58 @@ class Brute(Enemy):
         if abs(dist_x) > 320:
             self.charging = False
 
-        speed = self.charge_speed if self.charging else self.walk_speed
-        self.vel.x = speed if dist_x > 0 else -speed
-        self.facing_right = dist_x > 0
+        active_movement = self.charge if self.charging else self.walk
+        active_movement.update(self, platforms, player)
+
+
+class HunterState:
+    PATROL = "patrol"
+    SEARCH = "search"
+    CHASE = "chase"
+    ATTACK = "attack"
 
 
 class Hunter(Enemy):
     """
-    Ground enemy that notices the player from far away, actively chases
-    them (not just a straight-line charge like Brute), and periodically
-    lunges with a real attack hitbox rather than only contact damage.
+    Ground enemy with a real Patrol -> Search -> Chase -> Attack state
+    machine, rather than just distance checks:
 
-    Three behaviors, checked in this order each frame:
-      1. Mid-lunge — keep moving in the locked-in lunge direction until
-         the lunge finishes, then go on cooldown.
-      2. Player within attack_range and off cooldown — start a lunge.
-      3. Player within detect_radius — chase them directly.
-      4. Otherwise — patrol back and forth like a Crawler.
+    - Vision: a facing-direction cone out to vision_range. Won't notice
+      a player behind it just because they're close by, the way a
+      hearing-only check would.
+    - Hearing: a much shorter *omnidirectional* radius — footsteps/
+      proximity close enough to notice even if not looking that way.
+    - Search: after losing track of a player it was chasing, it doesn't
+      instantly forget them. It moves toward their last known position
+      for search_duration frames before giving up and returning to
+      patrol, which reads as "looking around for you" rather than a
+      switch flipping off.
+    - Attack: the lunge, unchanged mechanically from before — a
+      committed dash with a real telegraphed hitbox.
+
+    Detection and lunging both require the player to be within
+    vertical_range of the Hunter's own height, so a player well above
+    or below it (e.g. having jumped over its head) isn't noticed at
+    all — a ground enemy with no jump of its own shouldn't be able to
+    reach someone that far off its own level.
     """
     type_name = "Hunter"
 
     def __init__(self, x, y, patrol_range=60):
         super().__init__(x, y, w=28, h=30, health=3, color=CYAN, contact_damage=1)
         self.start_x = x
-        self.patrol_range = patrol_range
-        self.patrol_speed = 1.5
-        self.patrol_dir = 1
+        self.state = HunterState.PATROL
 
-        self.chase_speed = 3
-        self.detect_radius = 220
+        self.patrol = PatrolMovement(speed=1.5, patrol_range=patrol_range)
+        self.chase = ChaseMovement(speed=3)
+        self.search = SeekMovement(speed=3, target_x=x)
+
+        self.vision_range = 220
+        self.hearing_range = 70
+        self.vertical_range = 90  # roughly less than a single jump's apex height
+
+        self.search_duration = 90  # ~1.5 seconds at 60fps before giving up
+        self.search_timer = 0
 
         self.lunge_speed = 8
         self.attack_range = 45
@@ -249,14 +278,25 @@ class Hunter(Enemy):
         self.lunge_cooldown = 50
         self.cooldown_timer = 0
 
+    def _sense_player(self, player):
+        """Returns (can_sense, dx, distance) — vision cone OR hearing radius, both gated by vertical_range."""
+        dx = player.rect.centerx - self.rect.centerx
+        dy = player.rect.centery - self.rect.centery
+        distance = abs(dx)
+
+        if abs(dy) > self.vertical_range:
+            return False, dx, distance
+
+        facing_toward_player = (dx > 0) == self.facing_right
+        in_vision = facing_toward_player and distance < self.vision_range
+        in_hearing = distance < self.hearing_range
+        return (in_vision or in_hearing), dx, distance
+
     def ai_update(self, platforms, player):
         if self.cooldown_timer > 0:
             self.cooldown_timer -= 1
 
-        dx = player.rect.centerx - self.rect.centerx
-        distance = abs(dx)
-
-        # 1. Currently mid-lunge: keep moving, ignore everything else.
+        # 1. Mid-lunge: fully committed, ignore everything else until it ends.
         if self.lunge_timer > 0:
             self.lunge_timer -= 1
             self.vel.x = self.lunge_dir * self.lunge_speed
@@ -264,9 +304,12 @@ class Hunter(Enemy):
                 self.active_attack = None
             return
 
-        # 2. Close enough and off cooldown: start a new lunge.
-        if distance < self.attack_range and self.cooldown_timer <= 0:
+        sensed, dx, distance = self._sense_player(player)
+
+        # 2. Sensed, close enough, off cooldown: lunge.
+        if sensed and distance < self.attack_range and self.cooldown_timer <= 0:
             from weapons import Attack
+            self.state = HunterState.ATTACK
             self.lunge_dir = 1 if dx > 0 else -1
             self.facing_right = dx > 0
             self.lunge_timer = self.lunge_duration
@@ -279,17 +322,24 @@ class Hunter(Enemy):
             )
             return
 
-        # 3. Player noticed from a distance: chase directly.
-        if distance < self.detect_radius:
-            self.facing_right = dx > 0
-            self.vel.x = self.chase_speed if dx > 0 else -self.chase_speed
+        # 3. Sensed, but not close enough to lunge: chase, and remember where.
+        if sensed:
+            self.state = HunterState.CHASE
+            self.search.target_x = player.rect.centerx
+            self.search_timer = self.search_duration
+            self.chase.update(self, platforms, player)
             return
 
-        # 4. Nothing noticed: patrol like a Crawler.
-        self.vel.x = self.patrol_speed * self.patrol_dir
-        if self.rect.x > self.start_x + self.patrol_range or self.rect.x < self.start_x - self.patrol_range:
-            self.patrol_dir *= -1
-        self.facing_right = self.patrol_dir > 0
+        # 4. Lost track: go check their last known position for a while.
+        if self.search_timer > 0:
+            self.state = HunterState.SEARCH
+            self.search_timer -= 1
+            self.search.update(self, platforms, player)
+            return
+
+        # 5. Gave up searching: back to patrol.
+        self.state = HunterState.PATROL
+        self.patrol.update(self, platforms, player)
 
 
 class HuskGuardian(Brute):
@@ -308,7 +358,7 @@ class HuskGuardian(Brute):
         self.max_health = 20
         self.color = BOSS_COLOR
         self.contact_damage = 3
-        self.charge_speed = 7
+        self.charge = ChaseMovement(speed=7)
         self.is_boss = True
         self.boss_name = "Husk Guardian"
 
