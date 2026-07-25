@@ -1,0 +1,37 @@
+{
+  "stats": {
+    "max_health": 11,
+    "health": 2,
+    "max_mana": 160,
+    "mana": 86.65000000000124,
+    "currency": 311,
+    "level": 7,
+    "exp": 172,
+    "exp_to_next": 373,
+    "kills_total": 41,
+    "kills_by_type": {
+      "Crawler": 10,
+      "Shooter": 10,
+      "Flyer": 7,
+      "Brute": 6,
+      "Hunter": 6,
+      "Husk Guardian": 2
+    },
+    "deaths": 6,
+    "damage_taken_total": 72,
+    "damage_dealt_total": 135,
+    "bosses_defeated": [
+      "Husk Guardian"
+    ]
+  },
+  "achievements": {
+    "first_blood": true,
+    "exterminator": false,
+    "hoarder": false,
+    "leveled_up": true,
+    "iron_will": false,
+    "no_mercy": false,
+    "boss_slayer": true,
+    "persistent": true
+  }
+}
