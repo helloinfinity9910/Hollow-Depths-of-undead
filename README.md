@@ -1,4 +1,4 @@
-# Hollow Depths of undead — Project Structure
+# Hollow Depths — Project Structure
 
 ## Run it
 ```
@@ -19,6 +19,7 @@ camera.py         scrolls the world with the player, clamped to level bounds
 
 stats.py          health, mana, currency, level/exp, kill & boss tracking
 player.py         movement, physics, state machine; ties into equipped weapon/spell
+movement.py       reusable movement behaviors (Patrol, Stationary, Hover, Chase, Seek) enemies compose
 enemies.py        Enemy base class + Crawler, Flyer, Shooter, Brute, Hunter, HuskGuardian
 weapons.py        4 melee weapons + the Attack hitbox class
 magic.py          5 spells + the Projectile class
@@ -43,12 +44,33 @@ main.py           the app-state machine; wires everything above together
 
 | Type | Behavior |
 |---|---|
-| Crawler | Walks back and forth in a fixed patrol range. Doesn't react to the player. |
-| Flyer | Hovers in a sine wave; dives at the player once they're close. |
-| Shooter | Stands still, fires a projectile at the player periodically. |
-| Brute | Slow, tanky; charges in a straight line once the player is close and roughly level with it. |
-| **Hunter** | Patrols until the player enters a wide detection radius, then actively chases them, then lunges with a real telegraphed attack hitbox (not just contact damage) once close enough. |
+| Crawler | `PatrolMovement` — walks back and forth in a fixed range. Doesn't react to the player. |
+| Flyer | `HoverMovement` while idle (sine wave); dives at the player once close (bespoke, not a shared behavior). |
+| Shooter | `StationaryMovement` — stands still, fires a projectile at the player periodically. |
+| Brute | Two `ChaseMovement` instances (slow walk / fast charge) — swaps between them based on distance and level. |
+| **Hunter** | A real Patrol → Search → Chase → Attack state machine (see below), not just distance checks. |
 | **Husk Guardian** | A much tougher, named Brute variant used as the level 4 boss. Defeating it triggers the victory screen and the "Boss Slayer" achievement. |
+
+Movement itself lives in `movement.py` as small composable objects
+(`PatrolMovement`, `StationaryMovement`, `HoverMovement`, `ChaseMovement`,
+`SeekMovement`) rather than being hardcoded per enemy class — see that
+file's docstring for why.
+
+### Hunter's state machine
+
+- **Vision** — a facing-direction cone out to `vision_range` (220px). Won't
+  notice a player behind it just because they're nearby.
+- **Hearing** — a much shorter *omnidirectional* radius (70px) — footsteps/
+  proximity close enough to notice even from behind.
+- **Vertical range** — both vision and hearing require the player within
+  90px of the Hunter's own height. A player who's jumped well above it
+  (or is on a much higher platform) isn't noticed at all — jumping over
+  an enemy's head is meant to work as real evasion.
+- **Search** — after losing track of a player it was chasing, it moves
+  toward their last known position for ~1.5 seconds before giving up and
+  returning to patrol, rather than instantly forgetting them.
+- **Attack** — the lunge: a committed dash with a real telegraphed hitbox,
+  unchanged mechanically from before.
 
 ## Levels
 
@@ -60,7 +82,7 @@ triggers the victory screen).
 ## Controls
 - `A` / `D` or arrows — move
 - `SPACE` / `W` — jump (double jump + wall jump supported)
-- `M` — dash
+- `SHIFT` — dash
 - `J` — melee attack (uses equipped weapon)
 - `K` — cast spell (uses equipped spell, costs mana)
 - `E` — interact (talk to NPC / open a shop when standing in its zone)
@@ -75,7 +97,10 @@ All of this is also in-game now under **How to Play** on the main menu.
   `ENEMY_CLASSES`, reference its key in a level's `"enemies"` list. If
   it should have its own attack (not just contact damage), set
   `self.active_attack` to a `weapons.Attack` instance the way `Hunter`
-  does — the base class handles the timer and drawing it for you.
+  does — the base class handles the timer and drawing it for you. For
+  movement, reach for an existing behavior in `movement.py` first
+  (`PatrolMovement`, `ChaseMovement`, etc.) before writing new
+  movement logic by hand — see how `Crawler` and `Brute` use them.
 - **New level:** add an entry to `LEVELS` in `level_loader.py`, including
   an `"exit_zone"` + `"next_level"` if it should connect onward (or
   `None` for a dead end / finale).
