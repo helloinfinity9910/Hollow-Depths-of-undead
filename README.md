@@ -7,6 +7,10 @@ python main.py
 ```
 (On Windows, if `python` isn't linked to the install that has pygame, use
 `py -3.12 main.py` or whichever version you installed pygame into.)
+(If it says no file then: 
+dir
+(cd hollow_game_flat
+dir) paste both at once                                             )
 
 ## Folder layout
 
