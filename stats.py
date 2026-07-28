@@ -15,7 +15,7 @@ class Stats:
 
         self.max_mana = 100
         self.mana = self.max_mana
-        self.mana_regen_per_frame = 0.15
+        self.mana_regen_per_frame = 0.08
 
         self.currency = 0        # "geo"-style currency
         self.currency_this_run = 0

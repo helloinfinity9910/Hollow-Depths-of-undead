@@ -22,7 +22,7 @@ from achievements import AchievementTracker
 from save_system import save_game, load_game
 import weapons as weapon_lib
 import magic as magic_lib
-from lore import get_lore, get_dialogue_tree
+from lore import get_lore, get_dialogue_tree, get_boss_death_lines
 from menu import MainMenu, AchievementsScreen, PauseOverlay
 from tutorial import TutorialScreen
 from hud import draw_hud, draw_achievement_popup, draw_game_over, draw_victory
@@ -58,14 +58,18 @@ class Game:
         self.platforms = []
         self.enemies = []
         self.pickups = []
+        self.npcs = []
         self.shop_zone = None
         self.exit_zone = None
         self.next_level_key = None
         self._enemy_projectiles = []
+        self._environmental_hazards = []
         self.shop_screen = ShopScreen(build_default_shop())
 
         self.lore_popup = None
         self.dialogue_box = None
+        self.death_scene_popup = None
+        self._pending_victory = False
 
         self._load_saved_progress()
         self._start_level(self.current_level_key)
@@ -82,11 +86,15 @@ class Game:
         self.platforms = level["platforms"]
         self.enemies = level["enemies"]
         self.pickups = level["pickups"]
+        self.npcs = level["npcs"]
         self.shop_zone = level["shop_zone"]
         self.exit_zone = level["exit_zone"]
         self.next_level_key = level["next_level"]
         self.camera = Camera(*level["size"])
         self._enemy_projectiles = []  # don't let a shooter's bolt from the old level carry over
+        self._environmental_hazards = []
+        self.death_scene_popup = None
+        self._pending_victory = False
 
         if self.player is None:
             self.player = Player(*level["spawn"])
@@ -101,8 +109,16 @@ class Game:
 
         self.current_level_key = level_key
 
-        lore_entry = get_lore(level["lore_id"]) if level["lore_id"] else None
-        self.lore_popup = LorePopup(lore_entry) if lore_entry else None
+        boss_intro_key = level.get("boss_intro_dialogue")
+        if boss_intro_key:
+            tree = get_dialogue_tree(boss_intro_key)
+            self.lore_popup = None
+            if tree:
+                self.dialogue_box = DialogueBox(tree)
+                self.app_state = AppState.DIALOGUE
+        else:
+            lore_entry = get_lore(level["lore_id"]) if level["lore_id"] else None
+            self.lore_popup = LorePopup(lore_entry) if lore_entry else None
 
     # ---------------- MAIN LOOP ----------------
     def run(self):
@@ -222,6 +238,15 @@ class Game:
             self._start_level(self.next_level_key)
             return
 
+        if self.death_scene_popup:
+            self.death_scene_popup.update(events)
+            if self.death_scene_popup.is_finished():
+                self.death_scene_popup = None
+                if self._pending_victory:
+                    self._pending_victory = False
+                    self.app_state = AppState.VICTORY
+            return
+
         if self.lore_popup:
             self.lore_popup.update(events)
             if self.lore_popup.is_finished():
@@ -234,6 +259,9 @@ class Game:
             pickup.update()
         check_and_collect_pickups(self.player, self.pickups)
         self.pickups = [p for p in self.pickups if not p.collected]
+
+        for npc in self.npcs:
+            npc.update()
 
         # Gather all attacks that can hit enemies this frame
         active_hitboxes = []
@@ -251,6 +279,17 @@ class Game:
                 if proj:
                     pending_enemy_projectiles.append(proj)
 
+            # Bosses can queue up summoned minions and environmental hazards
+            if hasattr(enemy, "consume_summons"):
+                new_minions = enemy.consume_summons()
+                if new_minions:
+                    self.enemies.extend(new_minions)
+
+            if hasattr(enemy, "consume_slam_zones"):
+                new_zones = enemy.consume_slam_zones()
+                if new_zones:
+                    self._environmental_hazards.extend(new_zones)
+
             if enemy.alive and self.player.invincible_timer <= 0 and enemy.rect.colliderect(self.player.rect):
                 self.player.take_damage(enemy.contact_damage, enemy.rect)
 
@@ -266,7 +305,12 @@ class Game:
                     self.player.stats.add_currency(100)
                     self.player.stats.add_exp(200)
                     if self.next_level_key is None:
-                        self._boss_defeated_this_frame = True
+                        death_lines = get_boss_death_lines(enemy.boss_name)
+                        if death_lines:
+                            self.death_scene_popup = LorePopup(death_lines)
+                            self._pending_victory = True
+                        else:
+                            self._boss_defeated_this_frame = True
                 else:
                     self.player.stats.add_currency(10)
                     self.player.stats.add_exp(15)
@@ -290,6 +334,14 @@ class Game:
                 self.player.take_damage(proj.damage, proj.rect)
                 proj.alive = False
         self._enemy_projectiles = [p for p in self._enemy_projectiles if p.alive]
+
+        for zone in self._environmental_hazards:
+            zone.update()
+            if (zone.is_active() and self.player.invincible_timer <= 0
+                    and id(self.player) not in zone.hit_targets and zone.rect.colliderect(self.player.rect)):
+                zone.hit_targets.add(id(self.player))
+                self.player.take_damage(zone.damage, zone.rect)
+        self._environmental_hazards = [z for z in self._environmental_hazards if not z.is_expired()]
 
         if self.player.current_attack:
             for enemy in self.enemies:
@@ -315,13 +367,13 @@ class Game:
             self.app_state = AppState.GAME_OVER
 
     def _try_start_dialogue(self):
-        # Simple example NPC trigger zone near the level start.
-        npc_zone = pygame.Rect(150, 430, 60, 60)
-        if self.player.rect.colliderect(npc_zone):
-            tree = get_dialogue_tree("hollow_keeper")
-            if tree:
-                self.dialogue_box = DialogueBox(tree)
-                self.app_state = AppState.DIALOGUE
+        for npc in self.npcs:
+            if self.player.rect.colliderect(npc.interact_rect):
+                tree = get_dialogue_tree(npc.dialogue_key)
+                if tree:
+                    self.dialogue_box = DialogueBox(tree)
+                    self.app_state = AppState.DIALOGUE
+                return
 
     # ---------------- DRAW ----------------
     def _draw(self):
@@ -350,10 +402,14 @@ class Game:
             p.draw(self.screen, self.camera)
         for pickup in self.pickups:
             pickup.draw(self.screen, self.camera, self.small_font)
+        for npc in self.npcs:
+            npc.draw(self.screen, self.camera, self.small_font)
         for enemy in self.enemies:
             enemy.draw(self.screen, self.camera)
         for proj in self._enemy_projectiles:
             proj.draw(self.screen, self.camera)
+        for zone in self._environmental_hazards:
+            zone.draw(self.screen, self.camera)
         self.player.draw(self.screen, self.camera)
         draw_hud(self.screen, self.player, self.font, self.small_font)
         draw_achievement_popup(self.screen, self.achievement_popup, self.font, self.small_font)
@@ -363,8 +419,18 @@ class Game:
             prompt_rect = prompt_surf.get_rect(center=(self.shop_zone.centerx, self.shop_zone.top - 12))
             self.screen.blit(prompt_surf, self.camera.apply(prompt_rect))
 
+        if self.app_state == AppState.PLAYING:
+            for npc in self.npcs:
+                if self.player.rect.colliderect(npc.interact_rect):
+                    prompt_surf = self.small_font.render("Press E to talk", True, WHITE)
+                    prompt_rect = prompt_surf.get_rect(center=(npc.x, npc.y - npc.radius - 30))
+                    self.screen.blit(prompt_surf, self.camera.apply(prompt_rect))
+                    break
+
         if self.lore_popup:
             self.lore_popup.draw(self.screen, self.font, self.small_font)
+        elif self.death_scene_popup:
+            self.death_scene_popup.draw(self.screen, self.font, self.small_font)
 
         if self.app_state == AppState.PAUSED:
             self.pause_overlay.draw(self.screen, self.title_font, self.font)

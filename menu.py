@@ -70,7 +70,7 @@ class MainMenu:
         title_rect = title_surf.get_rect(center=(SCREEN_WIDTH // 2, 140))
         surf.blit(title_surf, title_rect)
 
-        subtitle = font.render("Hello.__.9910", True, GRAY)
+        subtitle = font.render("hello.__.9910", True, GRAY)
         subtitle_rect = subtitle.get_rect(center=(SCREEN_WIDTH // 2, 185))
         surf.blit(subtitle, subtitle_rect)
 

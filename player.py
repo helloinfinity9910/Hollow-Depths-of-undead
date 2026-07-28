@@ -13,12 +13,13 @@ from enum import Enum
 from constants import (
     GRAVITY, MAX_FALL_SPEED, MOVE_SPEED, JUMP_FORCE, DOUBLE_JUMP_FORCE,
     DASH_SPEED, DASH_DURATION, DASH_COOLDOWN, WALL_SLIDE_SPEED,
-    WALL_JUMP_FORCE_X, WALL_JUMP_FORCE_Y,
-    BLUE, RED, YELLOW, GREEN, WHITE
+    WALL_JUMP_FORCE_X, WALL_JUMP_FORCE_Y
 )
 from stats import Stats
 from weapons import NAIL
 from magic import get_spell_by_name, SOUL_BOLT
+from sprites import PlayerSpriteSet
+from particles import spawn_dust_puff, spawn_dash_streak, spawn_death_burst
 
 
 class PlayerState(Enum):
@@ -59,6 +60,7 @@ class Player:
         self.spell_cooldown = 0
         self.current_attack = None       # weapons.Attack instance or None
         self.active_projectiles = []     # list[magic.Projectile]
+        self.pending_nova = None         # set when a nova spell is cast; game loop applies its AOE damage and clears it
 
         # Movement timers
         self.is_dashing = False
@@ -73,6 +75,14 @@ class Player:
         self.jump_buffer = 0
 
         self.invincible_timer = 0
+
+        # Visuals: the sprite set is built once and reused (see
+        # entities/sprites.py); none of this touches self.rect, which
+        # is still exactly what collides with everything else.
+        self.sprites = PlayerSpriteSet(pixel_size=4)
+        self.anim_timer = 0
+        self.walk_dust_timer = 0
+        self.particles = []
 
     # ---------------- INPUT ----------------
     def handle_input(self, keys, events):
@@ -95,10 +105,15 @@ class Player:
                 continue
             if e.key in (pygame.K_SPACE, pygame.K_w, pygame.K_UP):
                 self.jump_buffer = 8
-            if e.key == pygame.K_m:
+            if e.key == pygame.K_LSHIFT:
                 self.try_dash()
             if e.key == pygame.K_j:
-                self.try_attack()
+                if keys[pygame.K_w] or keys[pygame.K_UP]:
+                    self.try_attack(direction="up")
+                elif keys[pygame.K_s] or keys[pygame.K_DOWN]:
+                    self.try_attack(direction="down")
+                else:
+                    self.try_attack()
             if e.key == pygame.K_k:
                 self.try_cast()
 
@@ -109,6 +124,7 @@ class Player:
             self.on_ground = False
             self.coyote_timer = 0
             self.used_double_jump = False
+            spawn_dust_puff(self.particles, self.rect.centerx, self.rect.bottom, count=4)
         elif self.on_wall and not self.on_ground:
             self.vel.y = WALL_JUMP_FORCE_Y
             self.vel.x = -self.wall_side * WALL_JUMP_FORCE_X
@@ -124,12 +140,12 @@ class Player:
             self.dash_timer = DASH_DURATION
             self.dash_cooldown_timer = DASH_COOLDOWN
             self.dash_dir = 1 if self.facing_right else -1
-            self.vel.y = 0  # cancel vertical velocity during dash
+            self.vel.y = 0
 
-    def try_attack(self):
+    def try_attack(self, direction=None):
         if self.attack_cooldown <= 0 and self.state != PlayerState.DEAD:
             self.attack_cooldown = self.weapon.cooldown
-            self.current_attack = self.weapon.spawn_attack(self.rect, self.facing_right)
+            self.current_attack = self.weapon.spawn_attack(self.rect, self.facing_right, direction=direction)
 
     def try_cast(self):
         if self.spell_cooldown <= 0 and self.state != PlayerState.DEAD:
@@ -138,7 +154,9 @@ class Player:
                 self.spell_cooldown = self.spell.cooldown
                 if hasattr(result, "rect"):  # it's a Projectile
                     self.active_projectiles.append(result)
-                # heal / nova results are resolved inside cast() or by caller
+                elif hasattr(result, "radius"):  # it's a NovaEffect
+                    self.pending_nova = result
+                # heal amounts are already applied inside cast()
 
     def equip_weapon(self, weapon):
         self.weapon = weapon
@@ -159,6 +177,7 @@ class Player:
         if died:
             self.state = PlayerState.DEAD
             self.stats.register_death()
+            spawn_death_burst(self.particles, self.rect.centerx, self.rect.centery)
 
     def respawn(self, x, y):
         self.rect.topleft = (x, y)
@@ -173,12 +192,15 @@ class Player:
         if self.state == PlayerState.DEAD:
             return
 
+        was_on_ground = self.on_ground
+
         if self.is_dashing:
             self.vel.x = self.dash_dir * DASH_SPEED
             self.vel.y = 0
             self.dash_timer -= 1
             if self.dash_timer <= 0:
                 self.is_dashing = False
+            spawn_dash_streak(self.particles, self.rect.centerx, self.rect.centery, self.dash_dir)
         else:
             self.vel.y += GRAVITY
             if self.vel.y > MAX_FALL_SPEED:
@@ -225,6 +247,9 @@ class Player:
         elif self.coyote_timer > 0:
             self.coyote_timer -= 1
 
+        if self.on_ground and not was_on_ground:
+            spawn_dust_puff(self.particles, self.rect.centerx, self.rect.bottom, count=5)
+
         if self.jump_buffer > 0:
             self.jump_buffer -= 1
             can_act = (
@@ -261,6 +286,16 @@ class Player:
         self.update_state()
         self.stats.regen_mana()
 
+        self.anim_timer += 1
+
+        if self.state == PlayerState.RUN and self.on_ground:
+            self.walk_dust_timer += 1
+            if self.walk_dust_timer >= 14:
+                self.walk_dust_timer = 0
+                spawn_dust_puff(self.particles, self.rect.centerx, self.rect.bottom, count=2)
+        else:
+            self.walk_dust_timer = 0
+
         if self.invincible_timer > 0:
             self.invincible_timer -= 1
         if self.dash_cooldown_timer > 0:
@@ -279,25 +314,52 @@ class Player:
             proj.update()
         self.active_projectiles = [p for p in self.active_projectiles if p.alive]
 
+        for p in self.particles:
+            p.update()
+        self.particles = [p for p in self.particles if not p.is_expired()]
+
+    def _current_pose(self):
+        if self.state == PlayerState.WALL_SLIDE:
+            return "wall_slide"
+        if self.state in (PlayerState.JUMP, PlayerState.FALL, PlayerState.DASH):
+            return "jump"
+        if self.state == PlayerState.RUN:
+            return "walk_a" if (self.anim_timer // 8) % 2 == 0 else "walk_b"
+        return "idle"
+
     # ---------------- DRAW ----------------
     def draw(self, surf, camera):
-        color = BLUE
-        if self.state == PlayerState.DEAD:
-            color = (80, 80, 90)
-        elif self.state == PlayerState.HURT and (self.invincible_timer // 5) % 2 == 0:
-            color = RED
-        elif self.state == PlayerState.DASH:
-            color = YELLOW
-        elif self.state == PlayerState.WALL_SLIDE:
-            color = GREEN
-
         r = camera.apply(self.rect)
-        pygame.draw.rect(surf, color, r, border_radius=4)
 
-        eye_x = r.right - 8 if self.facing_right else r.left + 8
-        pygame.draw.circle(surf, WHITE, (eye_x, r.top + 12), 3)
+        sprite = self.sprites.get(self._current_pose(), self.facing_right)
+        surf.blit(sprite, r.topleft)
+
+        # State feedback as a colored film over the sprite, rather than
+        # replacing its color outright — keeps the character readable
+        # while still showing hurt/dash/wall-slide clearly.
+        overlay_color = None
+        if self.state == PlayerState.DEAD:
+            overlay_color = (40, 40, 50, 170)
+        elif self.state == PlayerState.HURT and (self.invincible_timer // 5) % 2 == 0:
+            overlay_color = (255, 60, 60, 130)
+        elif self.state == PlayerState.DASH:
+            overlay_color = (255, 230, 120, 90)
+        elif self.state == PlayerState.WALL_SLIDE:
+            overlay_color = (120, 255, 150, 70)
+
+        if overlay_color:
+            overlay = pygame.Surface(r.size, pygame.SRCALPHA)
+            overlay.fill(overlay_color)
+            surf.blit(overlay, r.topleft)
+
+        # A small glow dot on the leading edge shows facing direction,
+        # since the sprite poses themselves are left-right symmetric.
+        glow_x = r.right - 6 if self.facing_right else r.left + 6
+        pygame.draw.circle(surf, (255, 200, 110), (glow_x, r.top + 10), 2)
 
         if self.current_attack:
             self.current_attack.draw(surf, camera)
         for proj in self.active_projectiles:
             proj.draw(surf, camera)
+        for p in self.particles:
+            p.draw(surf, camera)
