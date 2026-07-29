@@ -37,6 +37,37 @@ class Projectile:
         pygame.draw.circle(surf, self.color, camera.apply(self.rect).center, self.rect.width // 2)
 
 
+class NovaEffect:
+    """
+    A one-shot AOE burst centered on the caster at the moment of casting.
+    Carries its own brief fade timer purely for drawing — the actual
+    damage is applied once, immediately, by whoever created it.
+    """
+    def __init__(self, x, y, radius, damage, color=CYAN):
+        self.x = x
+        self.y = y
+        self.radius = radius
+        self.damage = damage
+        self.color = color
+        self.timer = 15  # frames of fade-out visual after the damage is applied
+        self.resolved = False  # set True once damage has been applied
+
+    def update(self):
+        self.timer -= 1
+
+    def is_expired(self):
+        return self.timer <= 0
+
+    def draw(self, surf, camera):
+        pct = max(0, self.timer / 15)
+        radius = int(self.radius * (1 - pct) + self.radius * 0.3)
+        alpha = int(180 * pct)
+        s = pygame.Surface((self.radius * 2, self.radius * 2), pygame.SRCALPHA)
+        pygame.draw.circle(s, (*self.color, alpha), (self.radius, self.radius), radius, width=4)
+        pos = camera.apply_pos(self.x - self.radius, self.y - self.radius)
+        surf.blit(s, pos)
+
+
 class Spell:
     def __init__(self, name, mana_cost, cooldown, kind, **kwargs):
         self.name = name
@@ -50,7 +81,7 @@ class Spell:
         Attempts to cast. Returns:
           - a Projectile (kind == 'projectile')
           - an int heal amount already applied (kind == 'heal')
-          - True for a nova/AoE effect the caller resolves itself
+          - a NovaEffect for the caller to apply AOE damage from (kind == 'nova')
           - None if not enough mana
         """
         if not caster_stats.spend_mana(self.mana_cost):
@@ -74,7 +105,12 @@ class Spell:
             return amount
 
         if self.kind == "nova":
-            return True  # caller (player/game loop) applies AoE damage in a radius
+            return NovaEffect(
+                caster_rect.centerx, caster_rect.centery,
+                radius=self.kwargs.get("radius", 90),
+                damage=self.kwargs.get("damage", 2),
+                color=self.kwargs.get("color", CYAN),
+            )
 
         return None
 

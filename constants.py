@@ -9,7 +9,7 @@ at the bottom of the dependency graph so everything else can import it.
 SCREEN_WIDTH = 960
 SCREEN_HEIGHT = 540
 FPS = 60
-TITLE = "Hollow Depths of undead"
+TITLE = "Hollow Depths of Undead"
 
 # ---------------- PHYSICS ----------------
 GRAVITY = 0.6
@@ -17,7 +17,7 @@ MAX_FALL_SPEED = 14
 MOVE_SPEED = 5
 JUMP_FORCE = -13
 DOUBLE_JUMP_FORCE = -11
-DASH_SPEED = 20
+DASH_SPEED = 14
 DASH_DURATION = 12
 DASH_COOLDOWN = 30
 WALL_SLIDE_SPEED = 2

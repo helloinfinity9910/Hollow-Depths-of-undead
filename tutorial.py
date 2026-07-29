@@ -16,10 +16,10 @@ from menu import Button
 TUTORIAL_ENTRIES = [
     ("A / D or arrows", "Move left and right."),
     ("SPACE", "Jump. Press again in mid-air to double jump, or off a wall to wall-jump."),
-    ("M", "Dash a short distance. Has a brief cooldown before you can dash again."),
-    ("J", "Attack with your equipped weapon."),
+    ("SHIFT", "Dash a short distance. Has a brief cooldown before you can dash again."),
+    ("J", "Attack. Hold W/Up or S/Down while attacking to swing up or down instead."),
     ("K", "Cast your equipped spell. Costs mana, shown as the blue bar under your health."),
-    ("E", "Interact — talk to an NPC, or open a shop when standing in its zone."),
+    ("E", "Interact — talk to an NPC (look for a glowing circle), or open a shop zone."),
     ("ESC", "Pause the game."),
 ]
 
@@ -27,6 +27,7 @@ TUTORIAL_TIPS = [
     "Walking into an item on the ground picks it up automatically.",
     "Dying costs you some of your currency, so spend it before you push your luck.",
     "Reaching the right edge of a level moves you on to the next one.",
+    "Mana regenerates slowly — melee is often the safer choice between casts.",
 ]
 
 

@@ -75,6 +75,54 @@ DIALOGUE_TREES = {
             ],
         },
     },
+    "sundered_king_intro": {
+        "start": {
+            "speaker": "Sundered King",
+            "text": "Who are you, to walk into my throne uninvited?",
+            "choices": [
+                {"text": "I've come to end this.", "next": "defiant"},
+                {"text": "Just a wanderer, passing through.", "next": "wanderer"},
+                {"text": "Say nothing.", "next": "silent"},
+            ],
+        },
+        "defiant": {
+            "speaker": "Sundered King",
+            "text": "You dare challenge me? Then you'll join the others in the dark.",
+            "choices": [
+                {"text": "Let's find out.", "next": None},
+            ],
+        },
+        "wanderer": {
+            "speaker": "Sundered King",
+            "text": "No one passes through here. Not while I still draw breath.",
+            "choices": [
+                {"text": "Then I suppose we have a problem.", "next": None},
+            ],
+        },
+        "silent": {
+            "speaker": "Sundered King",
+            "text": "Silence, then. It won't save you.",
+            "choices": [
+                {"text": "...", "next": None},
+            ],
+        },
+    },
+}
+
+
+# Non-branching closing lines shown when a named boss is defeated, keyed
+# by boss_name. Reuses the same title+lines shape as LORE_ENTRIES so it
+# can be shown with the existing LorePopup, just triggered on death
+# instead of on level entry.
+BOSS_DEATH_LINES = {
+    "Sundered King": {
+        "title": "The Sundered King falls",
+        "lines": [
+            "...it seems the throne finds another empty king.",
+            "Take it, then. Take all of it. See how long you last.",
+            "The dark remembers everyone, in the end.",
+        ],
+    },
 }
 
 
@@ -84,3 +132,7 @@ def get_lore(lore_id):
 
 def get_dialogue_tree(npc_key):
     return DIALOGUE_TREES.get(npc_key)
+
+
+def get_boss_death_lines(boss_name):
+    return BOSS_DEATH_LINES.get(boss_name)

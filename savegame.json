@@ -1,37 +1,39 @@
 {
   "stats": {
-    "max_health": 11,
-    "health": 2,
-    "max_mana": 160,
-    "mana": 86.65000000000124,
-    "currency": 311,
-    "level": 7,
-    "exp": 172,
-    "exp_to_next": 373,
-    "kills_total": 41,
+    "max_health": 12,
+    "health": 12,
+    "max_mana": 170,
+    "mana": 58.799999999995435,
+    "currency": 545,
+    "level": 8,
+    "exp": 29,
+    "exp_to_next": 522,
+    "kills_total": 44,
     "kills_by_type": {
-      "Crawler": 10,
-      "Shooter": 10,
-      "Flyer": 7,
+      "Crawler": 11,
+      "Shooter": 8,
+      "Flyer": 8,
       "Brute": 6,
-      "Hunter": 6,
-      "Husk Guardian": 2
+      "Hunter": 8,
+      "Husk Guardian": 2,
+      "Sundered King": 1
     },
-    "deaths": 6,
-    "damage_taken_total": 72,
-    "damage_dealt_total": 135,
+    "deaths": 1,
+    "damage_taken_total": 57,
+    "damage_dealt_total": 54,
     "bosses_defeated": [
+      "Sundered King",
       "Husk Guardian"
     ]
   },
   "achievements": {
     "first_blood": true,
     "exterminator": false,
-    "hoarder": false,
+    "hoarder": true,
     "leveled_up": true,
     "iron_will": false,
     "no_mercy": false,
     "boss_slayer": true,
-    "persistent": true
+    "persistent": false
   }
 }
