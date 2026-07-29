@@ -40,7 +40,7 @@ stats.py          health, mana, currency, level/exp, kill & boss tracking
 player.py         movement, physics, state machine; ties into equipped weapon/spell
 movement.py       reusable movement behaviors (Patrol, Stationary, Hover, Chase, Seek) enemies compose
 enemies.py        Enemy base + Crawler, Flyer, Shooter, Brute, Hunter, HuskGuardian, SunderedKing
-sprites.py        small procedural pixel-art poses for the player (original design, not Hollow Knight's)
+sprites.py        small procedural pixel-art poses for the player 
 particles.py      jump/land/walk/dash/death particle effects
 weapons.py        4 melee weapons, the Attack hitbox class (forward/up/down), GroundSlamZone hazard
 magic.py          5 spells + the Projectile class
